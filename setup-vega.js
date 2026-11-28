@@ -88,6 +88,7 @@ try {
 
   fs.rmSync(olaDestination, { recursive: true, force: true });
   fs.cpSync(olaSource, olaDestination, { recursive: true });
+  fs.rmSync(olaRepo, { recursive: true, force: true });
   console.log("=== OlaMovies provider added to Vega ===");
 } catch (err) {
   console.warn("=== OlaMovies setup skipped: " + (err?.message || err) + " ===");
@@ -147,6 +148,10 @@ const providerDir = path.join(nuvio, "providers");
 const builtCount = fs.existsSync(providerDir)
   ? fs.readdirSync(providerDir).filter(file => file.endsWith(".js")).length
   : 0;
+
+// Drop .git metadata to keep the Render runtime slug smaller
+fs.rmSync(path.join(vega, ".git"), { recursive: true, force: true });
+fs.rmSync(path.join(nuvio, ".git"), { recursive: true, force: true });
 
 console.log(`=== Nuvio ready: ${manifest.scrapers.length} manifest entries, ${builtCount} built JS files ===`);
 
