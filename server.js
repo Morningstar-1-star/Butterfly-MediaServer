@@ -597,6 +597,10 @@ app.get("/resolve/:provider", async (req, res) => {
       } catch (err) {
         const message = err?.message || String(err);
         attempts.push({ sourceTitle: cand.title, quality: cand.quality, error: message });
+        // Bail early on dead upstream origin (520-530, e.g. links.ol-am.top 522) so client doesn't stall 100s
+        if (attempts.length >= 2 && /\b52\d\b|status code 52\d|status code 530/i.test(message)) {
+          break;
+        }
       } finally {
         streamTimeout.stop();
       }
@@ -607,6 +611,7 @@ app.get("/resolve/:provider", async (req, res) => {
       provider,
       status: "STREAM_NOT_FOUND",
       title: metadata.title,
+      imdbId: metadata.imdbId || "",
       attempts
     });
   } catch (error) {
