@@ -10,6 +10,15 @@ import { createCache } from "./lib/cache.js";
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use((req, res, next) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Content-Type, x-app-key, Range");
+  res.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, X-Cache");
+  if (req.method === "OPTIONS") return res.status(204).end();
+  next();
+});
 app.use(accessGate); // no-op unless APP_KEY is set
 const PORT = process.env.PORT || 3000;
 const require = createRequire(import.meta.url);
