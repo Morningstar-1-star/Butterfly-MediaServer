@@ -6,7 +6,7 @@ import axios from "axios";
 import * as cheerio from "cheerio";
 import { accessGate } from "./lib/security.js";
 import { registerExtras } from "./lib/extras.js";
-import { createCache } from "./lib/cache.js";
+import { createCache, singleFlight } from "./lib/cache.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -28,8 +28,10 @@ const memoryStore = new Map();
 const MAX_KV_ENTRIES = 500;
 const searchRouteCache = createCache({ ttlMs: 5 * 60 * 1000, max: 250 });
 const metaRouteCache = createCache({ ttlMs: 10 * 60 * 1000, max: 250 });
+const episodesRouteCache = createCache({ ttlMs: 10 * 60 * 1000, max: 200 });
 const resolveRouteCache = createCache({ ttlMs: 2 * 60 * 1000, max: 150 });
 const nuvioRouteCache = createCache({ ttlMs: 5 * 60 * 1000, max: 150 });
+const routePending = new Map();
 
 const commonHeaders = {
   "User-Agent":
@@ -113,10 +115,13 @@ const providerContext = {
 /* PROVIDER LOADING                                                   */
 /* ---------------------------------------------------------------- */
 
+let cachedProviders = null;
+
 function getProviders() {
+  if (cachedProviders) return cachedProviders;
   if (!fs.existsSync(distPath)) return [];
 
-  return fs
+  cachedProviders = fs
     .readdirSync(distPath, { withFileTypes: true })
     .filter(x => x.isDirectory())
     .map(x => ({
@@ -126,6 +131,7 @@ function getProviders() {
         .filter(file => file.endsWith(".js"))
         .map(file => file.replace(".js", ""))
     }));
+  return cachedProviders;
 }
 
 // App stores provider IDs lowercased ("autoembed") but Vega folders are
@@ -353,22 +359,25 @@ app.get("/search/:provider", async (req, res) => {
       return res.status(400).json({ success: false, error: "Provider does not support search" });
     }
 
-    const timeout = makeTimeout(20000);
-    try {
-      const results = await mod.getSearchPosts({
-        searchQuery: query,
-        page,
-        providerValue: provider,
-        signal: timeout.controller.signal,
-        providerContext
-      });
+    const payload = await singleFlight(routePending, `s:${cacheKey}`, async () => {
+      const timeout = makeTimeout(15000);
+      try {
+        const results = await mod.getSearchPosts({
+          searchQuery: query,
+          page,
+          providerValue: provider,
+          signal: timeout.controller.signal,
+          providerContext
+        });
 
-      const payload = { success: true, provider, query, page, results };
-      if (Array.isArray(results) && results.length) searchRouteCache.set(cacheKey, payload);
-      res.set("X-Cache", "MISS").json(payload);
-    } finally {
-      timeout.stop();
-    }
+        const out = { success: true, provider, query, page, results };
+        if (Array.isArray(results) && results.length) searchRouteCache.set(cacheKey, out);
+        return out;
+      } finally {
+        timeout.stop();
+      }
+    });
+    res.set("X-Cache", "MISS").json(payload);
   } catch (error) {
     res.status(500).json({ success: false, error: error?.message || String(error) });
   }
@@ -454,10 +463,18 @@ app.get("/episodes/:provider", async (req, res) => {
       return res.status(400).json({ success: false, error: "Provider does not support episode listing" });
     }
 
-    const timeout = makeTimeout(20000);
+    const epCacheKey = `${provider}|${url}`;
+    const epHit = episodesRouteCache.get(epCacheKey);
+    if (epHit) return res.set("X-Cache", "HIT").json(epHit);
+
+    const timeout = makeTimeout(15000);
     try {
-      const episodes = await mod.getEpisodes({ url, signal: timeout.controller.signal, providerContext });
-      res.json({ success: true, provider, episodes });
+      const episodes = await singleFlight(routePending, `ep:${epCacheKey}`, () =>
+        mod.getEpisodes({ url, signal: timeout.controller.signal, providerContext })
+      );
+      const payload = { success: true, provider, episodes };
+      if (Array.isArray(episodes) && episodes.length) episodesRouteCache.set(epCacheKey, payload);
+      res.set("X-Cache", "MISS").json(payload);
     } finally {
       timeout.stop();
     }
@@ -565,53 +582,80 @@ app.get("/resolve/:provider", async (req, res) => {
       return res.status(400).json({ success: false, error: "Provider does not support streams" });
     }
 
-    const tryList = tryAll ? candidates.slice(0, 5) : candidates.slice(0, 1);
+    const tryList = tryAll ? candidates.slice(0, 6) : candidates.slice(0, 1);
     const attempts = [];
+    const normalizeResolvedStream = (item, cand) => {
+      const url = getStreamUrl(item);
+      if (typeof item === "object" && item !== null) {
+        return {
+          ...item,
+          server: item.server || cand.title || provider,
+          link: url,
+          quality: item.quality || cand.quality || "",
+          headers: item.headers || {},
+          type: item.type || (/\.m3u8/i.test(url) ? "m3u8" : /\.mpd/i.test(url) ? "mpd" : /\.mkv/i.test(url) ? "mkv" : "mp4")
+        };
+      }
+      return {
+        server: cand.title || provider,
+        link: url,
+        quality: cand.quality || "",
+        headers: {},
+        type: /\.m3u8/i.test(url) ? "m3u8" : /\.mpd/i.test(url) ? "mpd" : /\.mkv/i.test(url) ? "mkv" : "mp4"
+      };
+    };
 
-    for (const cand of tryList) {
-      const streamTimeout = makeTimeout(30000);
-      try {
-        const streams = await streamMod.getStream({
-          link: cand.link,
-          type: metadata?.type || type,
-          signal: streamTimeout.controller.signal,
-          providerContext,
-          isDownload: false
-        });
-
-        const items = getStreamItems(streams);
-        const urls = items.filter(it => isPlayableUrl(getStreamUrl(it), cand.link));
-
-        attempts.push({
-          sourceTitle: cand.title,
-          quality: cand.quality,
-          streamCount: items.length,
-          playableCount: urls.length
-        });
-
-        if (urls.length) {
-          const payload = {
-            success: true,
-            provider,
-            status: "STREAM_FOUND",
-            title: metadata.title,
-            type: metadata.type,
+    // Race candidates in batches of 2 with 12s timeout so dead mirrors never stall past mobile client timeout (35s)
+    for (let i = 0; i < tryList.length; i += 2) {
+      const batch = tryList.slice(i, i + 2);
+      const batchResults = await Promise.all(batch.map(async (cand) => {
+        const streamTimeout = makeTimeout(12000);
+        try {
+          const streams = await streamMod.getStream({
+            link: cand.link,
+            type: metadata?.type || type,
+            signal: streamTimeout.controller.signal,
+            providerContext,
+            isDownload: false
+          });
+          const items = getStreamItems(streams);
+          const urls = items.filter(it => isPlayableUrl(getStreamUrl(it), cand.link));
+          attempts.push({
             sourceTitle: cand.title,
             quality: cand.quality,
-            streams: urls
-          };
-          resolveRouteCache.set(cacheKey, payload);
-          return res.set("X-Cache", "MISS").json(payload);
+            streamCount: items.length,
+            playableCount: urls.length
+          });
+          return urls.length ? { cand, urls: urls.map(it => normalizeResolvedStream(it, cand)) } : null;
+        } catch (err) {
+          const message = err?.message || String(err);
+          attempts.push({ sourceTitle: cand.title, quality: cand.quality, error: message });
+          return { upstreamDead: /\b52\d\b|status code 52\d|status code 530/i.test(message) };
+        } finally {
+          streamTimeout.stop();
         }
-      } catch (err) {
-        const message = err?.message || String(err);
-        attempts.push({ sourceTitle: cand.title, quality: cand.quality, error: message });
-        // Bail early on dead upstream origin (520-530, e.g. links.ol-am.top 522) so client doesn't stall 100s
-        if (attempts.length >= 2 && /\b52\d\b|status code 52\d|status code 530/i.test(message)) {
-          break;
-        }
-      } finally {
-        streamTimeout.stop();
+      }));
+
+      const winner = batchResults.find(r => r && Array.isArray(r.urls) && r.urls.length);
+      if (winner) {
+        const payload = {
+          success: true,
+          provider,
+          status: "STREAM_FOUND",
+          title: metadata.title,
+          poster: metadata.poster || metadata.image || "",
+          imdbId: metadata.imdbId || "",
+          type: metadata.type,
+          sourceTitle: winner.cand.title,
+          quality: winner.cand.quality,
+          streams: winner.urls
+        };
+        resolveRouteCache.set(cacheKey, payload);
+        return res.set("X-Cache", "MISS").json(payload);
+      }
+
+      if (attempts.length >= 2 && batchResults.every(r => r?.upstreamDead)) {
+        break;
       }
     }
 
@@ -1089,43 +1133,46 @@ app.get("/nuvio/resolve", async (req, res) => {
     const nuvioHit = nuvioRouteCache.get(nuvioCacheKey);
     if (nuvioHit) return res.set("X-Cache", "HIT").json(nuvioHit);
 
-    for (let i = 0; i < list.length && (allMode || streams.length === 0) && i < (allMode ? 80 : 8); i += 4) {
-      const batch = list.slice(i, i + 4);
-      await Promise.all(batch.map(async info => {
-        try {
-          const { mod } = loadNuvioProvider(info.id);
-          const out = await Promise.race([
-            mod.getStreams(tmdbId, isTv ? "tv" : "movie", season, episode),
-            new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 16000))
-          ]);
-          const arr = Array.isArray(out) ? out : Array.isArray(out?.streams) ? out.streams : [];
-          let n = 0;
-          for (const s of arr) {
-            const url = s?.url || s?.link;
-            if (!url || !/^https?:\/\//i.test(url)) continue;
-            // providers pad names with invisible BOM/zero-width chars; quality is often only in the name
-            const serverName = String(s.name || s.provider || info.id).replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\s+/g, " ").trim();
-            const qMatch = serverName.match(/\b(2160|1440|1080|720|480|360)p\b/i) || url.match(/\b(2160|1440|1080|720|480|360)p\b/i);
-            streams.push({
-              server: serverName,
-              link: url,
-              quality: s.quality || (qMatch ? qMatch[0] : ""),
-              headers: s.headers || {},
-              type: /\.m3u8/i.test(url) ? "m3u8" : /\.mkv/i.test(url) ? "mkv" : "mp4",
-              provider: info.id
-            });
-            n++;
+    const payload = await singleFlight(routePending, `nuvio:${nuvioCacheKey}`, async () => {
+      for (let i = 0; i < list.length && (allMode || streams.length < 2) && i < (allMode ? 80 : 16); i += 4) {
+        const batch = list.slice(i, i + 4);
+        await Promise.all(batch.map(async info => {
+          try {
+            const { mod } = loadNuvioProvider(info.id);
+            const out = await Promise.race([
+              mod.getStreams(tmdbId, isTv ? "tv" : "movie", season, episode),
+              new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 14000))
+            ]);
+            const arr = Array.isArray(out) ? out : Array.isArray(out?.streams) ? out.streams : [];
+            let n = 0;
+            for (const s of arr) {
+              const url = s?.url || s?.link;
+              if (!url || !/^https?:\/\//i.test(url)) continue;
+              // providers pad names with invisible BOM/zero-width chars; quality is often only in the name
+              const serverName = String(s.name || s.provider || info.id).replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\s+/g, " ").trim();
+              const qMatch = serverName.match(/\b(2160|1440|1080|720|480|360)p\b/i) || url.match(/\b(2160|1440|1080|720|480|360)p\b/i);
+              streams.push({
+                server: serverName,
+                link: url,
+                quality: s.quality || (qMatch ? qMatch[0] : ""),
+                headers: s.headers || {},
+                type: /\.m3u8/i.test(url) ? "m3u8" : /\.mkv/i.test(url) ? "mkv" : "mp4",
+                provider: info.id
+              });
+              n++;
+            }
+            tried.push({ provider: info.id, streams: n });
+          } catch (e) {
+            tried.push({ provider: info.id, error: e?.message || String(e) });
           }
-          tried.push({ provider: info.id, streams: n });
-        } catch (e) {
-          tried.push({ provider: info.id, error: e?.message || String(e) });
-        }
-      }));
-    }
-    const out = streams.slice(0, limit * 4);
-    const payload = { success: out.length > 0, tmdbId, type, count: out.length, streams: out, tried };
-    if (out.length) nuvioRouteCache.set(nuvioCacheKey, payload);
-    res.status(out.length ? 200 : 502).set("X-Cache", "MISS").json(payload);
+        }));
+      }
+      const out = streams.slice(0, limit * 4);
+      const result = { success: out.length > 0, tmdbId, type, count: out.length, streams: out, tried };
+      if (out.length) nuvioRouteCache.set(nuvioCacheKey, result);
+      return result;
+    });
+    res.status(payload.count ? 200 : 502).set("X-Cache", "MISS").json(payload);
   } catch (error) {
     res.status(500).json({ success: false, error: error?.message || String(error) });
   }
