@@ -1,7 +1,6 @@
 "use strict";
 
-const DEFAULT_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const { BASE_URL, fetchWithProxyFallback } = require("./http");
 
 function loadExtractor(name) {
   try {
@@ -11,14 +10,13 @@ function loadExtractor(name) {
   }
 }
 
-async function unpackArchiveLinks(archiveUrl, signal, axios, cheerio) {
-  const res = await axios.get(archiveUrl, {
-    headers: {
-      "User-Agent": DEFAULT_UA,
-      Referer: "https://toonworld4all.me/",
-    },
+async function unpackArchiveLinks(archiveUrl, signal, providerContext) {
+  const { axios, cheerio } = providerContext;
+  const res = await fetchWithProxyFallback(archiveUrl, {
+    axios,
     signal,
-    timeout: 15000,
+    providerContext,
+    referer: `${BASE_URL}/`,
   });
 
   const $ = cheerio.load(res.data);
@@ -37,13 +35,11 @@ async function unpackArchiveLinks(archiveUrl, signal, axios, cheerio) {
 
   const settled = await Promise.allSettled(
     redirPaths.slice(0, 6).map(async (redirUrl) => {
-      const r = await axios.get(redirUrl, {
-        headers: {
-          "User-Agent": DEFAULT_UA,
-          Referer: archiveUrl,
-        },
+      const r = await fetchWithProxyFallback(redirUrl, {
+        axios,
         signal,
-        timeout: 12000,
+        providerContext,
+        referer: archiveUrl,
       });
       const m = String(r.data).match(
         /window\.__PROPS__\s*=\s*(\{.*?\});/
@@ -120,11 +116,10 @@ exports.getStream = async function ({
   providerContext,
   isDownload = false,
 }) {
-  const { axios, cheerio } = providerContext;
   let hostUrls = [];
 
   if (/archive\.toonworld4all/i.test(link)) {
-    hostUrls = await unpackArchiveLinks(link, signal, axios, cheerio);
+    hostUrls = await unpackArchiveLinks(link, signal, providerContext);
   } else {
     hostUrls = [link];
   }

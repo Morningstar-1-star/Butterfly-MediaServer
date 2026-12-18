@@ -1,21 +1,11 @@
 "use strict";
 
-const BASE_URL = "https://toonworld4all.me";
-const DEFAULT_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const { BASE_URL, fetchWithProxyFallback } = require("./http");
 
 exports.getMeta = async function ({ link, signal, providerContext }) {
   const { axios, cheerio } = providerContext;
   const url = link.startsWith("http") ? link : new URL(link, `${BASE_URL}/`).href;
-  const res = await axios.get(url, {
-    headers: {
-      "User-Agent": DEFAULT_UA,
-      ...(providerContext?.commonHeaders || {}),
-      Referer: `${BASE_URL}/`,
-    },
-    signal,
-    timeout: 15000,
-  });
+  const res = await fetchWithProxyFallback(url, { axios, signal, providerContext });
 
   const $ = cheerio.load(res.data);
   const title =

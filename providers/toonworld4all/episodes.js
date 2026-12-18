@@ -1,8 +1,6 @@
 "use strict";
 
-const BASE_URL = "https://toonworld4all.me";
-const DEFAULT_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const { BASE_URL, fetchWithProxyFallback } = require("./http");
 
 function formatEpisodeTitle(href, fallbackText, index) {
   const m = href.match(/(\d+x\d+)/i);
@@ -19,14 +17,10 @@ exports.getEpisodes = async function ({ url, signal, providerContext }) {
     ? url
     : new URL(url, `${BASE_URL}/`).href;
 
-  const res = await axios.get(pageUrl, {
-    headers: {
-      "User-Agent": DEFAULT_UA,
-      ...(providerContext?.commonHeaders || {}),
-      Referer: `${BASE_URL}/`,
-    },
+  const res = await fetchWithProxyFallback(pageUrl, {
+    axios,
     signal,
-    timeout: 15000,
+    providerContext,
   });
 
   const $ = cheerio.load(res.data);
