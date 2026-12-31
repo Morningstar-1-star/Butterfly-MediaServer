@@ -1184,7 +1184,7 @@ app.get("/debug-ola", async (req, res) => {
   if (!process.env.DEBUG_TOKEN || req.query.token !== process.env.DEBUG_TOKEN) {
     return res.status(404).json({ error: "not found" });
   }
-  const target = "https://v6.olamovies.mov/api/search?q=Inception&limit=24";
+  const target = "https://v8.olamovies.mov/api/search?q=Inception&limit=24";
   const base = `${OLA_PROXY}/?url=${encodeURIComponent(target)}`;
   const ua = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
   const tests = {

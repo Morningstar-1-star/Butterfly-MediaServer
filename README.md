@@ -1,24 +1,27 @@
-# Butterfly MediaServer v2.2
+# Butterfly MediaServer v2.3
 
-Render settings
-- Build: `npm install && npm run build`
-- Start: `npm start`
+Lightweight Node.js companion server for **[Butterfly](https://github.com/Morningstar-1-star/Butterfly-)**.
 
-Environment variables (Render > Environment)
-| Name | Needed | Purpose |
+## Render Settings
+- **Build:** `npm install && npm run build`
+- **Start:** `npm start`
+
+## Key Features
+- **Always-latest `yt-dlp`** downloaded automatically at build time (`setup-vega.js`), with local plugin loading (`./yt-dlp-plugins/`, including `noodlemagazine.py`).
+- **Hstream hentai routes:** `/hstream/feed`, `/hstream/search?q=`, `/hstream/resolve?slug=`.
+- **Sextb routes:** `/sextb/feed`, `/sextb/search`, `/sextb/resolve`, `/sextb/hls-proxy`.
+- **OlaMovies proxy (`v8.olamovies.mov`):** set `OLA_PROXY_URL` and `OLA_PROXY_KEY` if Render's datacenter IP is blocked.
+- **TMDB & Unified search:** `/tmdb/*`, `/unified`, `/providers`, `/search/:provider`, `/meta/:provider`, `/episodes/:provider`, `/stream/:provider`, `/resolve/:provider`.
+- **Health & diagnostics:** `/health`, `/status`, `/ytdlp/health`.
+
+## Environment Variables
+| Name | Required | Purpose |
 |---|---|---|
-| TMDB_API_KEY | yes | Your TMDB key (v3 key or v4 token). Used by /tmdb and Nuvio providers |
-| OLA_PROXY_URL / OLA_PROXY_KEY | optional | Your Cloudflare Worker for OlaMovies |
-| SEXT_PROXY_URL / SEXT_PROXY_KEY | optional | Cloudflare Worker fallback for `/sextb/*` if blocked by Cloudflare |
-| UNIFIED_VEGA | optional | e.g. `hdhub4u,drive` - Vega providers /unified also queries by title |
-| STREMIO_ADDONS | optional | Comma list of Comet / MediaFusion manifest URLs (direct-link addons only) |
-| APP_KEY | optional | If set, every route needs header `x-app-key` |
-| DEBUG_TOKEN | optional | Enables /debug-ola?token=... |
+| `TMDB_API_KEY` | Yes (for TMDB) | TMDB v3 key or v4 token |
+| `OLA_PROXY_URL` / `OLA_PROXY_KEY` | Optional | Cloudflare Worker proxy for `olamovies.*` / `ol-am.top` |
+| `SEXT_PROXY_URL` / `SEXT_PROXY_KEY` | Optional | Cloudflare Worker fallback for `/sextb/*` |
+| `APP_KEY` | Optional | Protects non-health routes with `x-app-key` header |
+| `STREMIO_ADDONS` | Optional | Comma-separated direct-link addon manifests |
+| `DEBUG_TOKEN` | Optional | Enables `/debug-ola?token=...` |
 
-Routes
-- Existing: /providers /search /meta /episodes /stream /resolve /diagnose /nuvio/*
-- New: /tmdb/<tmdb path> , /unified , /ytdlp/health , /ytdlp/extract?url= , /ytdlp/search?q= , /sextb/feed , /sextb/search , /sextb/resolve , /sextb/hls-proxy , /addons/streams , /status
-
-Notes
-- YouTube links from /ytdlp/extract are bound to the server IP (`ipBound: true`); keep the app's local extractor for YouTube playback.
-- Free Render sleeps after ~15 min idle: ping /health every 5 min with UptimeRobot / cron-job.org.
+> **Note:** If `*.onrender.com` fails to resolve (`0.0.0.0` / `::`), Butterfly automatically falls back to DNS-over-HTTPS (`SecureDnsManager`).
