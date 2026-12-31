@@ -1,17 +1,16 @@
-# Butterfly MediaServer v2.3
+# Butterfly MediaServer v2.4
 
-Lightweight Node.js companion server for **[Butterfly](https://github.com/Morningstar-1-star/Butterfly-)**.
+Lightweight Node.js companion server for **[Butterfly](https://github.com/Morningstar-1-star/Butterfly-)**, trimmed to support Butterfly's 12 curated sources only.
 
 ## Render Settings
 - **Build:** `npm install && npm run build`
 - **Start:** `npm start`
 
 ## Key Features
-- **Always-latest `yt-dlp`** downloaded automatically at build time (`setup-vega.js`), with local plugin loading (`./yt-dlp-plugins/`, including `noodlemagazine.py`).
-- **Hstream hentai routes:** `/hstream/feed`, `/hstream/search?q=`, `/hstream/resolve?slug=`.
+- **Always-latest `yt-dlp`** downloaded automatically at build time (`setup-vega.js`) — supports Dailymotion, Bilibili, Pornhub, xHamster, Eporner, SpankBang, Archive.org, Tencent, and Beeg fallbacks.
 - **Sextb routes:** `/sextb/feed`, `/sextb/search`, `/sextb/resolve`, `/sextb/hls-proxy`.
-- **OlaMovies proxy (`v8.olamovies.mov`):** set `OLA_PROXY_URL` and `OLA_PROXY_KEY` if Render's datacenter IP is blocked.
-- **TMDB & Unified search:** `/tmdb/*`, `/unified`, `/providers`, `/search/:provider`, `/meta/:provider`, `/episodes/:provider`, `/stream/:provider`, `/resolve/:provider`.
+- **OlaMovies & MoviesMod:** OlaMovies proxy (`v8.olamovies.mov`, `OLA_PROXY_URL`/`OLA_PROXY_KEY`) plus Nuvio/Vega movie resolvers (`/nuvio/resolve`, `/search/:provider`, `/resolve/:provider`).
+- **TMDB & Unified search:** `/tmdb/*`, `/unified`, `/providers`, `/meta/:provider`, `/episodes/:provider`, `/stream/:provider`.
 - **Health & diagnostics:** `/health`, `/status`, `/ytdlp/health`.
 
 ## Environment Variables
@@ -24,4 +23,4 @@ Lightweight Node.js companion server for **[Butterfly](https://github.com/Mornin
 | `STREMIO_ADDONS` | Optional | Comma-separated direct-link addon manifests |
 | `DEBUG_TOKEN` | Optional | Enables `/debug-ola?token=...` |
 
-> **Note:** If `*.onrender.com` fails to resolve (`0.0.0.0` / `::`), Butterfly automatically falls back to DNS-over-HTTPS (`SecureDnsManager`).
+> **Note:** Removed legacy `hstream.js`, `toonworld4all`, and `noodlemagazine.py` to keep the server clean and focused on the active 12-source catalog.

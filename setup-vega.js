@@ -94,22 +94,6 @@ try {
   console.warn("=== OlaMovies setup skipped: " + (err?.message || err) + " ===");
 }
 
-// Add local ToonWorld4All Vega provider after the main Vega build.
-try {
-  const twSource = path.join(root, "providers", "toonworld4all");
-  const twDestination = path.join(vega, "dist", "toonworld4all");
-
-  if (!fs.existsSync(path.join(twSource, "posts.js"))) {
-    throw new Error("providers/toonworld4all/posts.js was not found.");
-  }
-
-  fs.rmSync(twDestination, { recursive: true, force: true });
-  fs.cpSync(twSource, twDestination, { recursive: true });
-  console.log("=== ToonWorld4All provider added to Vega ===");
-} catch (err) {
-  console.warn("=== ToonWorld4All setup skipped: " + (err?.message || err) + " ===");
-}
-
 // Nuvio providers are built separately and do not replace Vega.
 // NON-FATAL: if the repo is gone/private the deploy still succeeds (Vega, TMDB,
 // yt-dlp, addons keep working). Point NUVIO_REPO on Render at a fork/new URL.
