@@ -1,0 +1,46 @@
+name: Sextb MediaServer Validation
+
+on:
+  push:
+    branches:
+      - fix/sextb-resolver-safety-and-quality
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "lib/sextb.js"
+      - "package.json"
+      - "setup-vega.js"
+      - ".github/workflows/sextb-repair-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sextb-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Syntax and Render build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check lib/sextb.js
+          node --check server.js
+
+      - name: Run the Render build command
+        run: npm run build
